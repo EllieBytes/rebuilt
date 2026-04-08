@@ -1,0 +1,21 @@
+{
+    "imu" : {
+        "type" : "pigeon2",
+        "id": "13",
+        "canbus" : "drive"
+    },
+
+    "invertedIMU" : true,
+
+    "conversionFactors" : {
+        "angle" : { "gearRatio" : 21.4285714286 },
+        "drive" : { "gearRatio" : 6.75, "diameter" : 4}
+    },    
+
+    "modules" : [
+        "FL.json",
+        "FR.json",
+        "RL.json",
+        "RR.json"
+    ]
+}
