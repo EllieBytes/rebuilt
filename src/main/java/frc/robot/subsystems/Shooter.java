@@ -12,12 +12,14 @@ import org.opencv.core.Mat;
 
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.configs.CurrentLimitsConfigs;
+import com.ctre.phoenix6.configs.MotorOutputConfigs;
 import com.ctre.phoenix6.configs.Slot0Configs;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.controls.CoastOut;
 import com.ctre.phoenix6.controls.Follower;
 import com.ctre.phoenix6.controls.VelocityVoltage;
 import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.pathplanner.lib.auto.NamedCommands;
 
@@ -67,7 +69,8 @@ public class Shooter extends SubsystemBase {
         distToHubSupplier = () -> 5;
 
     private boolean
-        shouldFire = false;
+        shouldFire = false,
+        wantsFire = false;
 
     private static final TalonFXConfiguration
         commonConfig = new TalonFXConfiguration()
@@ -79,7 +82,9 @@ public class Shooter extends SubsystemBase {
             .withKV(0.25))
         .withCurrentLimits(new CurrentLimitsConfigs()
             .withSupplyCurrentLimit(Amps.of(35))
-            .withSupplyCurrentLimitEnable(true));
+            .withSupplyCurrentLimitEnable(true))
+        .withMotorOutput(new MotorOutputConfigs()
+            .withInverted(InvertedValue.Clockwise_Positive));
     
     public Shooter() {
         flyLead.getConfigurator().apply(commonConfig);
@@ -89,7 +94,7 @@ public class Shooter extends SubsystemBase {
 
     @Override
     public void periodic() {
-        if (this.isReady())
+        if (this.isReady() && this.wantsFire)
             this.shouldFire = true;
     }
 
@@ -102,6 +107,7 @@ public class Shooter extends SubsystemBase {
     public Trigger firing() { return new Trigger(() -> this.shouldFire); }
 
     public void spinTowards(AngularVelocity velocity) {
+        this.wantsFire = true;
         flyLead.setControl(new VelocityVoltage(velocity));
         flyFollow.setControl(new Follower(flyLead.getDeviceID(), MotorAlignmentValue.Aligned));
     }
@@ -111,6 +117,7 @@ public class Shooter extends SubsystemBase {
     }
 
     public void stop() {
+        this.wantsFire = false;
         this.shouldFire = false;
         flyLead.setControl(new CoastOut());
         flyFollow.setControl(new CoastOut());

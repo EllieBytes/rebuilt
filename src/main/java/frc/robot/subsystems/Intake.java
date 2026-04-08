@@ -14,6 +14,7 @@ import com.ctre.phoenix6.controls.StaticBrake;
 import com.ctre.phoenix6.controls.VelocityVoltage;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.GravityTypeValue;
+import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
 import com.ctre.phoenix6.signals.ReverseLimitSourceValue;
 import com.ctre.phoenix6.signals.ReverseLimitTypeValue;
@@ -57,15 +58,17 @@ public class Intake extends SubsystemBase {
             .withMotionMagicJerk(1500))
         .withVoltage(new VoltageConfigs()
             .withPeakForwardVoltage(10)
-            .withPeakReverseVoltage(10))
+            .withPeakReverseVoltage(-10))
         .withAudio(new AudioConfigs()
             .withAllowMusicDurDisable(true))
         .withMotorOutput(new MotorOutputConfigs()
-            .withNeutralMode(NeutralModeValue.Brake))
+            .withNeutralMode(NeutralModeValue.Brake)
+            .withInverted(InvertedValue.Clockwise_Positive))
         .withCurrentLimits(new CurrentLimitsConfigs()
-            .withSupplyCurrentLimit(40)
+            .withSupplyCurrentLimit(10)
             .withSupplyCurrentLimitEnable(true)));
-        zeroFound = collapseSwitch.read();
+        if (collapseSwitch.read())
+            this.atZero();
     }
 
     @Override
@@ -79,6 +82,7 @@ public class Intake extends SubsystemBase {
 
     private void atZero() {
         this.extensionMotor.setControl(new StaticBrake());
+        this.extensionMotor.setPosition(0);
     }
 
     public boolean isAtZero() {
@@ -87,15 +91,17 @@ public class Intake extends SubsystemBase {
 
     public Command expand() {
         return runOnce(() -> {
-            if (zeroFound && collapseSwitch.read())
-                this.extensionMotor.setControl(new PositionVoltage(195));
+            if (zeroFound && collapseSwitch.read()) {
+                this.state = IntakeState.Expanded;
+                this.extensionMotor.setControl(new PositionVoltage(-135));
+            }
         });
     }
 
     public Command bump() {
         return runOnce(() -> {
             if (zeroFound)
-                intakeMotor.setControl(new PositionVoltage(90));
+                intakeMotor.setControl(new PositionVoltage(-90));
         });
     }
 
@@ -115,14 +121,14 @@ public class Intake extends SubsystemBase {
         return runOnce(() -> {
             if (zeroFound)
                 // Shalt thou instist.
-                this.extensionMotor.setControl(new PositionVoltage(195));
+                this.extensionMotor.setControl(new PositionVoltage(-135));
         });
     }
 
     public Command collapse() {
         return Commands.sequence(
             runOnce(() -> this.state = IntakeState.Collapsed),
-            runOnce(() -> extensionMotor.setControl(new VelocityVoltage(-100))),
+            runOnce(() -> extensionMotor.setControl(new VelocityVoltage(100))),
             Commands.waitUntil(() -> collapseSwitch.read()).withTimeout(3),
             runOnce(this::atZero)
         );

@@ -1,5 +1,10 @@
 package frc.robot.subsystems;
 
+import static edu.wpi.first.units.Units.Inches;
+import static edu.wpi.first.units.Units.Radians;
+import static edu.wpi.first.units.Units.RadiansPerSecond;
+import static edu.wpi.first.units.Units.RotationsPerSecond;
+
 import java.io.File;
 import java.io.IOException;
 import java.lang.invoke.VarHandle.AccessMode;
@@ -43,17 +48,21 @@ import swervelib.telemetry.SwerveDriveTelemetry;
 import swervelib.telemetry.SwerveDriveTelemetry.TelemetryVerbosity;
 
 public class Drive extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> implements Subsystem {
-    private double maximumSpeed = 8.5;
-    private SwerveDrive swerveDrive;
+    private final double maximumSpeed = 8.5;
+    private final double maximumAzimuth = 20;
     private boolean hasPerspective = false;
 
     private Translation2d hub = FieldUtil.hubPoseBlue;
 
-    private final SwerveRequest
-        brake      = new SwerveRequest.SwerveDriveBrake(),
-        driveField = new SwerveRequest.FieldCentric(),
-        driveRobot = new SwerveRequest.RobotCentric(),
-        pointAt    = new SwerveRequest.FieldCentricFacingAngle(),
+    private static SwerveRequest.SwerveDriveBrake
+        brake      = new SwerveRequest.SwerveDriveBrake();
+    private static SwerveRequest.FieldCentric
+        driveField = new SwerveRequest.FieldCentric();
+    private static SwerveRequest.RobotCentric
+        driveRobot = new SwerveRequest.RobotCentric();
+    private static SwerveRequest.FieldCentricFacingAngle
+        pointAt    = new SwerveRequest.FieldCentricFacingAngle();
+    private static SwerveRequest.Idle
         idle       = new SwerveRequest.Idle();
 
     private ProfiledPIDController headingController = 
@@ -77,9 +86,9 @@ public class Drive extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> implemen
 
         try {
         AutoBuilder.configure(
-            () -> swerveDrive.getPose(), 
-            (p) -> swerveDrive.resetOdometry(p), 
-            () -> swerveDrive.getRobotVelocity(), 
+            () -> super.getState().Pose, 
+            (p) -> super.resetPose(p), 
+            () -> super.getState().Speeds, 
             (s, f) -> {}, 
             new PPHolonomicDriveController(
                 new PIDConstants(2, 0.1, 0.05),
@@ -116,33 +125,41 @@ public class Drive extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> implemen
                     tx.getAsDouble(), 
                     ty.getAsDouble()
                 ), 1 / ((1 + (sm.getAsDouble() * 3) - fm.getAsDouble()) + 1));
-
-            swerveDrive.driveFieldOriented(swerveDrive.swerveController.getTargetSpeeds(
-                scaledInputs.getX(), scaledInputs.getY(),
-                hx.getAsDouble(), hy.getAsDouble(),
-                swerveDrive.getMaximumChassisVelocity()));
+                super.setControl(pointAt
+                .withCenterOfRotation(new Translation2d(Inches.of(-9.5), Inches.of(-9.5)))
+                .withVelocityX(tx.getAsDouble())
+                .withVelocityY(ty.getAsDouble())
+                .withHeadingPID(3, 0.0125, 0.005)
+                .withTargetRateFeedforward(maximumSpeed / 5)
+                .withTargetDirection(Rotation2d.fromRadians(Math.atan2(hx.getAsDouble(), hy.getAsDouble()))));
         });
     }
 
-    public Command faceTowardsHub() {
-        
+    public Command faceTowardsHub(
+        DoubleSupplier vx,
+        DoubleSupplier vy,
+        DoubleSupplier fm,
+        DoubleSupplier sm
+    ) {
         DriverStation.getAlliance().ifPresent((a) -> {
             this.hub = (a == Alliance.Red) 
             ? FieldUtil.hubPoseRed
             : FieldUtil.hubPoseBlue;
         });
 
-        return Commands.sequence(
-            this.driveVelocityControl(() -> 0.0, () -> 0.0, () -> {
-                return
-                this.headingController.calculate(
-                    swerveDrive.getOdometryHeading().getRadians(),
-                    Math.atan2(
-                        this.hub.getX() - swerveDrive.getPose().getX(),
-                        this.hub.getY() - swerveDrive.getPose().getY())
-                );
-            }, () -> 0, () -> 0.3).until(headingController::atGoal)
-        );
+        return run(() -> {
+            Translation2d delta = this.hub.minus(super.getState().Pose.getTranslation()
+                .minus(new Translation2d(Inches.of(9.5), Inches.of(9.5))));
+            Rotation2d toHub = Rotation2d.fromRadians(Math.atan2(delta.getY(), delta.getX()));
+
+            super.setControl(pointAt
+                .withCenterOfRotation(new Translation2d(Inches.of(-9.5), Inches.of(-9.5)))
+                .withVelocityX(vx.getAsDouble())
+                .withVelocityY(vy.getAsDouble())
+                .withHeadingPID(3, 0.0125, 0.005)
+                .withTargetRateFeedforward(maximumSpeed / 5)
+                .withTargetDirection(toHub));
+        });
     }
     
     public Command driveVelocityControl(
@@ -152,15 +169,15 @@ public class Drive extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> implemen
     ,   DoubleSupplier sm
     ,   DoubleSupplier fm) {
         return run(() -> {
-            swerveDrive.drive(new Translation2d(
-                tx.getAsDouble() * calcSlowFastMode(maximumSpeed, sm.getAsDouble(), fm.getAsDouble()),
-                ty.getAsDouble() * calcSlowFastMode(maximumSpeed, sm.getAsDouble(), fm.getAsDouble())
-            ),
-            hv.getAsDouble() * calcSlowFastMode(maximumSpeed, sm.getAsDouble(), sm.getAsDouble()),
-            true,
-            false
-            );
+            super.setControl(driveField
+                .withVelocityX(calcSlowFastMode(maximumSpeed, sm.getAsDouble(), fm.getAsDouble()) * tx.getAsDouble())
+                .withVelocityY(calcSlowFastMode(maximumSpeed, sm.getAsDouble(), fm.getAsDouble()) * ty.getAsDouble())
+                .withRotationalRate(calcSlowFastMode(maximumAzimuth, sm.getAsDouble(), fm.getAsDouble()) * hv.getAsDouble()));
         });
+    }
+
+    public Pose2d getPose() {
+        return super.getState().Pose;
     }
 
     @Override
@@ -171,7 +188,7 @@ public class Drive extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> implemen
         if (this.hasPerspective || DriverStation.isDisabled())
             DriverStation.getAlliance().ifPresent((alliance) -> {
                 this.hasPerspective = true;
-                swerveDrive.setGyroOffset(new Rotation3d(Rotation2d.k180deg));
+                super.seedFieldCentric(Rotation2d.k180deg);
             });
     }
 
@@ -183,9 +200,6 @@ public class Drive extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> implemen
         return run(() -> super.setControl(rq));
     }
 
-    public SwerveDrive getSwerveDrive() {
-        return swerveDrive;
-    }
 
     public boolean isAtGoal() {
         return atTarget;

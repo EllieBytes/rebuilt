@@ -64,9 +64,9 @@ public class RobotContainer {
     VisionManager.onGoodMeasurement(drive::addVisionMeasurement);
     //TODO: Check Pigeon2 connection status.
     VisionManager.setSanityCheckSupplier(() -> true);
-    VisionManager.setYawSupplier(() -> drive.getSwerveDrive().getOdometryHeading());
+    VisionManager.setYawSupplier(() -> drive.getPose().getRotation());
     VisionManager.setYawRateSupplier(() -> 
-      RadiansPerSecond.of(drive.getSwerveDrive().getFieldVelocity().omegaRadiansPerSecond)
+      RadiansPerSecond.of(drive.getState().Speeds.omegaRadiansPerSecond)
     );
   }
 
@@ -107,21 +107,24 @@ public class RobotContainer {
     //// ======= DRIVER BINDINGS ======== ////
     //// ================================ ////
     drive.setDefaultCommand(drive.driveVelocityControl(
-      driverController::getLeftX, 
-      driverController::getLeftY,
-      driverController::getRightY, 
+      () -> driverController.getLeftY(), 
+      () -> driverController.getLeftX(),
+      () -> -driverController.getRightX(), 
       driverController::getRightTriggerAxis,
       driverController::getLeftTriggerAxis
     ));
 
     driverController.rightStick().whileTrue(drive.driveAngleControl(
-      driverController::getLeftX, 
-      driverController::getLeftY, 
-      driverController::getRightX, 
-      driverController::getRightY, 
+      () -> driverController.getLeftY(), 
+      () -> driverController.getLeftX(), 
+      () -> -driverController.getRightX(), 
+      () -> -driverController.getRightY(), 
       driverController::getRightTriggerAxis, 
       driverController::getLeftTriggerAxis
     ));
+
+    driverController.x().onTrue(drive.xBrake());
+
     //// =============================== ////
     //// ====== OPERATOR BINDINGS ====== ////
     //// =============================== ////
@@ -130,7 +133,6 @@ public class RobotContainer {
     operatorController.b().onTrue(shooter.halt());
     operatorController.a().onTrue(shooter.autoFire(() ->
       drive
-      .getSwerveDrive()
       .getPose()
       .getTranslation()
       .getDistance((DriverStation.getAlliance().orElse(Alliance.Blue) == Alliance.Blue)
@@ -140,8 +142,9 @@ public class RobotContainer {
     operatorController.y().onTrue(intake.stopIntake());
     operatorController.leftBumper().onTrue(intake.bump());
     operatorController.leftBumper().onTrue(intake.unBump());
-    operatorController.back().onTrue(intake.collapse());
-    operatorController.back().onTrue(intake.brake());
+    operatorController.back().onTrue(intake.collapse().until(() -> intake.isAtZero()));
+    operatorController.back().onFalse(intake.brake());
+    operatorController.start().onTrue(intake.expand());
   }
 
   public Command getAutonomousCommand() {
