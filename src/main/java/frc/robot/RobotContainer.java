@@ -179,6 +179,7 @@ public class RobotContainer {
       .onFalse(intake.brake());
     operatorController.start().onTrue(intake.expand());
     operatorController.povDown().onTrue(intake.vomit());
+    operatorController.povUp().onTrue(shooter.towerShot());
   }
 
   public Command getAutonomousCommand() {

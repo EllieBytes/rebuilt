@@ -11,52 +11,27 @@
           }
         },
         {
-          "type": "named",
-          "data": {
-            "name": "Intake Note"
-          }
-        },
-        {
           "type": "wait",
           "data": {
             "waitTime": 2.0
           }
         },
         {
+          "type": "named",
+          "data": {
+            "name": "Intake Note"
+          }
+        },
+        {
           "type": "path",
           "data": {
-            "pathName": "DEPOT-JON2"
+            "pathName": "TRENCH_ELL4"
           }
         },
         {
           "type": "named",
           "data": {
             "name": "Align Hub"
-          }
-        },
-        {
-          "type": "sequential",
-          "data": {
-            "commands": [
-              {
-                "type": "named",
-                "data": {
-                  "name": "Auto Fire"
-                }
-              },
-              {
-                "type": "wait",
-                "data": {
-                  "waitTime": 3.0
-                }
-              },
-              {
-                "type": "named",
-                "data": {
-                  "name": "Intake Bump"
-                }
-              }
-            ]
           }
         },
         {
@@ -85,7 +60,7 @@
               {
                 "type": "named",
                 "data": {
-                  "name": "Auto shoot"
+                  "name": "Auto Fire"
                 }
               }
             ]

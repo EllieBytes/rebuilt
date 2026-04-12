@@ -101,7 +101,7 @@ public class Shooter extends SubsystemBase {
             this.shouldFire = true;
             
         SmartDashboard.putBoolean("Shooter Ready", 
-            this.isReady());
+            this.shouldFire);
 
         SmartDashboard.putNumber("Shooter Speed", 
             flyLead.getVelocity().getValue().in(RotationsPerSecond));
@@ -179,6 +179,13 @@ public class Shooter extends SubsystemBase {
                     (int) Math.ceil(distToHubSupplier.getAsDouble()),
                     this.angleTable.length - 1, 0)],
                 distToHubSupplier.getAsDouble() - Math.floor(distToHubSupplier.getAsDouble()))));
+        });
+    }
+
+    public Command towerShot() {
+        return runOnce(() -> {
+            this.spinTowards(RotationsPerSecond.of(speedTable[speedTable.length - 1]));
+            this.angle(Degrees.of(angleTable[angleTable.length - 1]));
         });
     }
 

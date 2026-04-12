@@ -158,6 +158,7 @@ public class Drive extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> implemen
         });
     }
 
+    @Deprecated
     public Command faceTowardsHub(
         DoubleSupplier vx,
         DoubleSupplier vy,
@@ -210,8 +211,13 @@ public class Drive extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> implemen
             .withVelocityX(tx.getAsDouble() * calcSlowFastMode(maximumSpeed, sm.getAsDouble(), fm.getAsDouble()))
             .withVelocityY(ty.getAsDouble() * calcSlowFastMode(maximumSpeed, sm.getAsDouble(), fm.getAsDouble()))
             .withHeadingPID(5, 0, 0)
+            .withForwardPerspective(ForwardPerspectiveValue.OperatorPerspective)
             .withTargetRateFeedforward(maximumAzimuth / 2)
-            .withTargetDirection(getAngleToHub()));
+            .withTargetDirection(getAngleToHub().plus(
+                (DriverStation.getAlliance().orElse(Alliance.Blue) == Alliance.Red)
+                ? Rotation2d.k180deg
+                : Rotation2d.kZero
+            )));
         });
     }
 
@@ -221,10 +227,13 @@ public class Drive extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> implemen
             .withHeadingPID(5, 0, 0)
             .withTargetRateFeedforward(maximumAzimuth / 2)
             .withTargetDirection(getAngleToHub())
+            .withForwardPerspective(ForwardPerspectiveValue.BlueAlliance)
         )).withTimeout(Seconds.of(2));
     }
 
     public Rotation2d getAngleToHub() {
+        Alliance alliance = DriverStation.getAlliance().orElse(Alliance.Blue);
+
         Translation2d delta = 
             this.hub.minus(super.getState().Pose.getTranslation()
             .plus(shooterOffset));
@@ -239,15 +248,22 @@ public class Drive extends SwerveDrivetrain<TalonFX, TalonFX, CANcoder> implemen
         return super.getState().Pose;
     }
 
-    @Override
+    @Override    
     public void periodic() {
-        if (!this.hasPerspective || DriverStation.isDisabled())
+        if (!this.hasPerspective) {
+            DriverStation.getAlliance().ifPresent((a) -> {
+                this.hub = (a == Alliance.Red) 
+                ? FieldUtil.hubPoseRed
+                : FieldUtil.hubPoseBlue;
+            });
+            
             DriverStation.getAlliance().ifPresent((alliance) -> {
                 this.hasPerspective = true;
                 super.setOperatorPerspectiveForward((alliance == Alliance.Blue)
                 ? Rotation2d.kZero
                 : Rotation2d.k180deg);
             });
+        }
 
         //System.out.println(super.getState().Pose);
     }
