@@ -9,6 +9,7 @@ import com.ctre.phoenix6.controls.StaticBrake;
 import com.ctre.phoenix6.controls.VelocityVoltage;
 import com.ctre.phoenix6.hardware.TalonFX;
 
+import edu.wpi.first.units.measure.AngularVelocity;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Subsystem;
 import frc.robot.Constants;
@@ -35,9 +36,11 @@ public class Spindexer implements Subsystem {
 
 
     public Command spindex() {
-        return runOnce(() -> {
-            spindexerMotor.setControl(new VelocityVoltage(RotationsPerSecond.of(75)));
-        });
+        return runOnce(() -> spindexerMotor.setControl(new VelocityVoltage(RotationsPerSecond.of(75))));
+    }
+
+    public Command spindexAt(AngularVelocity v) {
+        return runOnce(() -> spindexerMotor.setControl(new VelocityVoltage(v)));
     }
 
     public Command stop() {

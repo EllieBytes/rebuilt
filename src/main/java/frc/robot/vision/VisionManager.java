@@ -31,7 +31,7 @@ public class VisionManager {
      * Intentionally dead dumb, zero logic, zero data.
      */
     private static class VisionScanner implements Subsystem {
-        private boolean running = true;;
+        private boolean running = true;
 
         public VisionScanner() {
             register();
@@ -48,6 +48,8 @@ public class VisionManager {
 
     private static Vector<String> limelist = new Vector<>();
     private static boolean initialized = false;
+
+    private static boolean lastScanWasMT2 = false;
 
     private static Exception notInitialized = new Exception("VisionManager is not initialized!");
 
@@ -99,10 +101,10 @@ public class VisionManager {
      * Root function.
      */
     public static void scan() {
-        if (megaTag2OK) {
-            scanMT2();
-            return;
-        }
+        //if (megaTag2OK) {
+        //    scanMT2();
+        //    return;
+        //}
 
         scanMT1();
     }
@@ -138,6 +140,7 @@ public class VisionManager {
         if (estimates.size() < 1) return;
 
         for (PoseEstimate estimate : estimates) {
+            lastScanWasMT2 = true;
             goodVisionMeasurement(estimate.pose, estimate.timestampSeconds);
         }
     }
@@ -150,8 +153,6 @@ public class VisionManager {
                 PoseEstimate estimate = LimelightHelpers.getBotPoseEstimate_wpiBlue(name);
                 if (estimate.pose == new Pose2d()) continue;
                 if (estimate.avgTagDist >= 4.5) continue;
-                // Stricter, multi-tag only filtering.
-                if (estimate.tagCount <= 1) continue;
                 estimates.add(estimate);
             } catch (NullPointerException e) {
                 e.printStackTrace();
@@ -162,6 +163,7 @@ public class VisionManager {
         if (estimates.size() < 1) return;
 
         for (PoseEstimate estimate : estimates) {
+            lastScanWasMT2 = false;
             goodVisionMeasurement(estimate.pose, estimate.timestampSeconds);
         }
     }

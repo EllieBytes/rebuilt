@@ -26,6 +26,7 @@ import com.pathplanner.lib.auto.NamedCommands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import edu.wpi.first.wpilibj2.command.button.Trigger;
 import edu.wpi.first.math.MathUtil;
+import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.units.AngleUnit;
 import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.units.measure.AngularVelocity;
@@ -34,6 +35,7 @@ import edu.wpi.first.util.datalog.DataLog;
 import edu.wpi.first.util.datalog.DataLogBackgroundWriter;
 import edu.wpi.first.util.datalog.DataLogEntry;
 import edu.wpi.first.wpilibj.Servo;
+import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import frc.robot.Constants;
@@ -42,13 +44,14 @@ import frc.robot.util.MathUtils.MovingAverage;
 
 public class Shooter extends SubsystemBase {
     private final double[] speedTable = {
-        0, 0, 0, 0, 41, 48, 50, 52, 54, 56,
-        58, 59, 61, 63, 64, 66, 65
+        0, 0, 0, 0, 0, 41, 48, 50, 52, 54, 56,
+        58, 59, 61, 63, 65, 66, 67//!!!!
     };
 
+
     private final double[] angleTable = {
-        5, 5, 5, 5, 5,  5,  5,  5,  5,  5,
-        5, 5, 5, 5, 5,  7,  10, 7
+        0, 5, 5, 5, 5, 5,  5,  5,  5,  5,  5,
+        5, 5, 5, 5, 5,  7,  10, 12 //was 7
     };
 
     private TalonFX
@@ -59,7 +62,7 @@ public class Shooter extends SubsystemBase {
         angleServo = new Servo(0);
 
     private MovingAverage
-        averager = new MovingAverage(3);
+        averager = new MovingAverage(6);
 
     private Trigger
         // Fires when shooter is ready to fire.
@@ -78,8 +81,8 @@ public class Shooter extends SubsystemBase {
             .withKP(0.01)
             .withKD(0.005)
             .withKS(0.25)
-            .withKA(0.1)
-            .withKV(0.25))
+            .withKA(0.01)
+            .withKV(0.125))
         .withCurrentLimits(new CurrentLimitsConfigs()
             .withSupplyCurrentLimit(Amps.of(35))
             .withSupplyCurrentLimitEnable(true))
@@ -89,13 +92,22 @@ public class Shooter extends SubsystemBase {
     public Shooter() {
         flyLead.getConfigurator().apply(commonConfig);
         flyFollow.getConfigurator().apply(commonConfig);
-        flyLead.getClosedLoopError().setUpdateFrequency(Hertz.of(100));
+        flyLead.getClosedLoopError().setUpdateFrequency(Hertz.of(60));//was 100
     }
 
     @Override
     public void periodic() {
         if (this.isReady() && this.wantsFire)
             this.shouldFire = true;
+            
+        SmartDashboard.putBoolean("Shooter Ready", 
+            this.isReady());
+
+        SmartDashboard.putNumber("Shooter Speed", 
+            flyLead.getVelocity().getValue().in(RotationsPerSecond));
+
+        SmartDashboard.putNumber("Distance To Hub", 
+            distToHubSupplier.getAsDouble());
     }
 
     public boolean isReady() {
@@ -107,9 +119,11 @@ public class Shooter extends SubsystemBase {
     public Trigger firing() { return new Trigger(() -> this.shouldFire); }
 
     public void spinTowards(AngularVelocity velocity) {
-        this.wantsFire = true;
-        flyLead.setControl(new VelocityVoltage(velocity));
-        flyFollow.setControl(new Follower(flyLead.getDeviceID(), MotorAlignmentValue.Aligned));
+        if (velocity.in(RotationsPerSecond) > 0) {
+            this.wantsFire = true;
+            flyLead.setControl(new VelocityVoltage(velocity.in(RotationsPerSecond)));
+            flyFollow.setControl(new Follower(flyLead.getDeviceID(), MotorAlignmentValue.Aligned));
+        }
     }
 
     public void angle(Angle angle) {
@@ -140,19 +154,35 @@ public class Shooter extends SubsystemBase {
         );
     }
 
-    public Command autoFire(DoubleSupplier distSupplier) {
+    public Command autoFire() {
         return run(() -> {
+            SmartDashboard.putNumber("Shooter Distance", distToHubSupplier.getAsDouble());
+
             this.spinTowards(RotationsPerSecond.of(MathUtil.interpolate(
                 this.speedTable[
-                    MathUtils.clamp(
-                        (int) Math.floor(distSupplier.getAsDouble()), 
-                        0, this.speedTable.length)
-                ], 
+                    (int) MathUtils.clamp(
+                    (int) Math.floor(distToHubSupplier.getAsDouble()), 
+                    this.speedTable.length - 1, 0)], 
+                this.speedTable[
+                    (int) MathUtils.clamp(
+                    (int) Math.ceil(distToHubSupplier.getAsDouble()),
+                    this.speedTable.length - 1, 0)], 
+                distToHubSupplier.getAsDouble() - Math.floor(distToHubSupplier.getAsDouble()))));
+
+            this.angle(Degrees.of(MathUtil.interpolate(
                 this.angleTable[
-                    MathUtils.clamp(
-                    (int) Math.ceil(distSupplier.getAsDouble()),
-                    0, this.angleTable.length)], 
-                distSupplier.getAsDouble() - Math.floor(distSupplier.getAsDouble()))));
+                    (int) MathUtils.clamp(
+                    (int) Math.ceil(distToHubSupplier.getAsDouble()),
+                    this.angleTable.length - 1, 0)], 
+                this.angleTable[
+                    (int) MathUtils.clamp(
+                    (int) Math.ceil(distToHubSupplier.getAsDouble()),
+                    this.angleTable.length - 1, 0)],
+                distToHubSupplier.getAsDouble() - Math.floor(distToHubSupplier.getAsDouble()))));
         });
+    }
+
+    public void setDistanceSupplier(DoubleSupplier dSupplier) {
+        this.distToHubSupplier = dSupplier;
     }
 }

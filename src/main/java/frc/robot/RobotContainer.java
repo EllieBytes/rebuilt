@@ -4,12 +4,19 @@
 
 package frc.robot;
 
+import static edu.wpi.first.units.Units.Feet;
+import static edu.wpi.first.units.Units.Inch;
+import static edu.wpi.first.units.Units.Meters;
 import static edu.wpi.first.units.Units.RadiansPerSecond;
+import static edu.wpi.first.units.Units.RotationsPerSecond;
 
 import com.ctre.phoenix6.hardware.Pigeon2;
 import com.pathplanner.lib.auto.AutoBuilder;
 import com.pathplanner.lib.auto.NamedCommands;
+import com.pathplanner.lib.commands.PathPlannerAuto;
 
+import edu.wpi.first.math.Matrix;
+import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.DriverStation.Alliance;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
@@ -45,6 +52,8 @@ public class RobotContainer {
 
   public RobotContainer() {
     configure();
+
+    
   }
 
   private void configure() {
@@ -64,21 +73,30 @@ public class RobotContainer {
     VisionManager.onGoodMeasurement(drive::addVisionMeasurement);
     //TODO: Check Pigeon2 connection status.
     VisionManager.setSanityCheckSupplier(() -> true);
-    VisionManager.setYawSupplier(() -> drive.getPose().getRotation());
+    VisionManager.setYawSupplier(() -> drive.getState().Pose.getRotation());
     VisionManager.setYawRateSupplier(() -> 
       RadiansPerSecond.of(drive.getState().Speeds.omegaRadiansPerSecond)
     );
   }
 
   private void configureAuto() {
+        // === SHOOTER COMMANDS ===
+    NamedCommands.registerCommand("Auto Fire", shooter.autoFire());
     NamedCommands.registerCommand("Snowblow", shooter.snowblow());
-    NamedCommands.registerCommand("Stop shooter", shooter.halt());
-    NamedCommands.registerCommand("Intake expand", intake.expand());
-    NamedCommands.registerCommand("Intake collapse", intake.collapse());
-    NamedCommands.registerCommand("Wait until collapsed", Commands.waitUntil(intake::isAtZero));
+    NamedCommands.registerCommand("Stop Shooter", shooter.halt());
+
+    // === INTAKE COMMANDS ===
+    NamedCommands.registerCommand("Intake Note", intake.intake());
+    NamedCommands.registerCommand("Stop Intake", intake.stopIntake());
+    NamedCommands.registerCommand("Intake Bump", intake.bump());
+    NamedCommands.registerCommand("Intake UnBump", intake.unBump());
+    NamedCommands.registerCommand("Intake Expand", intake.expand());
+    NamedCommands.registerCommand("Intake Collapse", intake.collapse());
+    NamedCommands.registerCommand("Vomit", intake.vomit());
+    NamedCommands.registerCommand("Align Hub", drive.faceHub());
 
     autoChooser = AutoBuilder.buildAutoChooser();
-    SmartDashboard.putData(autoChooser);
+    SmartDashboard.putData("Auto Chooser", autoChooser);
   }
 
   private void configureLogging() {
@@ -93,6 +111,18 @@ public class RobotContainer {
     // Wire spindexer to shooter.
     shooter.firing().onTrue(spindexer.spindex());
     shooter.firing().onFalse(spindexer.stop());
+    intake.vomiting().onTrue(spindexer.spindexAt(RotationsPerSecond.of(-36)));
+    intake.vomiting().onFalse(spindexer.stop());
+
+    shooter.setDistanceSupplier(() -> 
+      Meters.of(drive
+      .getState().Pose
+      .getTranslation()
+      .getDistance((DriverStation.getAlliance().orElse(Alliance.Blue) == Alliance.Blue)
+      ? FieldUtil.hubPoseBlue
+      : FieldUtil.hubPoseRed))
+      .in(Feet)
+    );
   }
 
   private void configureBindings() {
@@ -107,23 +137,31 @@ public class RobotContainer {
     //// ======= DRIVER BINDINGS ======== ////
     //// ================================ ////
     drive.setDefaultCommand(drive.driveVelocityControl(
-      () -> driverController.getLeftY(), 
-      () -> driverController.getLeftX(),
+      () -> -driverController.getLeftY(), 
+      () -> -driverController.getLeftX(),
       () -> -driverController.getRightX(), 
       driverController::getRightTriggerAxis,
       driverController::getLeftTriggerAxis
     ));
 
     driverController.rightStick().whileTrue(drive.driveAngleControl(
-      () -> driverController.getLeftY(), 
-      () -> driverController.getLeftX(), 
+      () -> -driverController.getLeftY(), 
+      () -> -driverController.getLeftX(), 
       () -> -driverController.getRightX(), 
       () -> -driverController.getRightY(), 
       driverController::getRightTriggerAxis, 
       driverController::getLeftTriggerAxis
     ));
 
-    driverController.x().onTrue(drive.xBrake());
+    driverController.a().whileTrue(drive.driveFacingHub(
+      () -> -driverController.getLeftY(), 
+      () -> -driverController.getLeftX(), 
+      driverController::getRightTriggerAxis, 
+      driverController::getLeftTriggerAxis));
+
+    driverController.x().whileTrue(drive.xBrake());
+    driverController.leftStick().whileTrue(Commands.run(VisionManager::scan));
+    driverController.b().onTrue(drive.runOnce(() -> drive.tareEverything()));
 
     //// =============================== ////
     //// ====== OPERATOR BINDINGS ====== ////
@@ -131,23 +169,27 @@ public class RobotContainer {
     
     operatorController.rightBumper().onTrue(shooter.snowblow());
     operatorController.b().onTrue(shooter.halt());
-    operatorController.a().onTrue(shooter.autoFire(() ->
-      drive
-      .getPose()
-      .getTranslation()
-      .getDistance((DriverStation.getAlliance().orElse(Alliance.Blue) == Alliance.Blue)
-      ? FieldUtil.hubPoseBlue
-      : FieldUtil.hubPoseRed)));
+    operatorController.a().onTrue(shooter.autoFire().until(operatorController.b()));
     operatorController.x().onTrue(intake.intake());
     operatorController.y().onTrue(intake.stopIntake());
     operatorController.leftBumper().onTrue(intake.bump());
-    operatorController.leftBumper().onTrue(intake.unBump());
-    operatorController.back().onTrue(intake.collapse().until(() -> intake.isAtZero()));
-    operatorController.back().onFalse(intake.brake());
+    operatorController.leftBumper().onFalse(intake.unBump());
+    operatorController.back()
+      .onTrue(intake.collapse().until(() -> intake.isAtZero()))
+      .onFalse(intake.brake());
     operatorController.start().onTrue(intake.expand());
+    operatorController.povDown().onTrue(intake.vomit());
   }
 
   public Command getAutonomousCommand() {
     return autoChooser.getSelected();
   }
+
+  //public Command getAutonomousCommand() {
+    // "Test Auto" must be the exact name of the file in your 
+    // src/main/deploy/pathplanner/autos folder
+   // return new PathPlannerAuto("TEST");
+//}
+  
 }
+//JONATHAN

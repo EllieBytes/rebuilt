@@ -22,6 +22,7 @@ import com.ctre.phoenix6.signals.ReverseLimitTypeValue;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
+import edu.wpi.first.wpilibj2.command.button.Trigger;
 import frc.robot.Constants;
 import frc.robot.util.LimitSwitch;
 
@@ -33,7 +34,8 @@ public class Intake extends SubsystemBase {
     }
 
     private boolean
-        zeroFound = false;
+        zeroFound = false,
+        isVomiting = false;
 
     private TalonFX
         extensionMotor = new TalonFX(22, Constants.kRioCanBus),
@@ -80,7 +82,7 @@ public class Intake extends SubsystemBase {
             this.extensionMotor.setControl(new StaticBrake());
     }
 
-    private void atZero() {
+    private void reachedZero() {
         this.extensionMotor.setControl(new StaticBrake());
         this.extensionMotor.setPosition(0);
     }
@@ -89,11 +91,23 @@ public class Intake extends SubsystemBase {
         return collapseSwitch.read();
     }
 
+    public boolean getVomiting() {
+        return this.isVomiting;
+    }
+
+    public Trigger atZero() {
+        return new Trigger(this::isAtZero);
+    }
+
+    public Trigger vomiting() {
+        return new Trigger(this::getVomiting);
+    };
+
     public Command expand() {
         return runOnce(() -> {
             if (zeroFound && collapseSwitch.read()) {
                 this.state = IntakeState.Expanded;
-                this.extensionMotor.setControl(new PositionVoltage(-135));
+                this.extensionMotor.setControl(new PositionVoltage(-150));
             }
         });
     }
@@ -101,18 +115,27 @@ public class Intake extends SubsystemBase {
     public Command bump() {
         return runOnce(() -> {
             if (zeroFound)
-                intakeMotor.setControl(new PositionVoltage(-90));
+                this.extensionMotor.setControl(new PositionVoltage(-90));
         });
     }
 
     public Command intake() {
-        return runOnce(() -> {
+        return runOnce(() -> { 
+            this.isVomiting = false;
             intakeMotor.set(-1);
+        });
+    }
+
+    public Command vomit() {
+        return runOnce(() -> {
+            this.isVomiting = true;
+            intakeMotor.set(1);
         });
     }
 
     public Command stopIntake() {
         return runOnce(() -> {
+            this.isVomiting = false;
             intakeMotor.setControl(new CoastOut());
         });
     }
@@ -120,8 +143,7 @@ public class Intake extends SubsystemBase {
     public Command unBump() {
         return runOnce(() -> {
             if (zeroFound)
-                // Shalt thou instist.
-                this.extensionMotor.setControl(new PositionVoltage(-135));
+                this.extensionMotor.setControl(new PositionVoltage(-150));
         });
     }
 
@@ -130,7 +152,7 @@ public class Intake extends SubsystemBase {
             runOnce(() -> this.state = IntakeState.Collapsed),
             runOnce(() -> extensionMotor.setControl(new VelocityVoltage(100))),
             Commands.waitUntil(() -> collapseSwitch.read()).withTimeout(3),
-            runOnce(this::atZero)
+            runOnce(this::reachedZero)
         );
     }
 
